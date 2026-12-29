@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -67,9 +69,11 @@ class TownBaduPage extends StatefulWidget {
 
 class _TownBaduPageState extends State<TownBaduPage> {
   static const _storageKey = 'town_badu_items_v1';
+  static const _bgPathKey = 'town_badu_bg_path_v1';
 
   final List<BaduItem> _items = [];
   bool _loading = true;
+  String? _bgImagePath;
 
   final _nameCtrl = TextEditingController();
   final _qtyCtrl = TextEditingController(text: '1');
@@ -78,12 +82,14 @@ class _TownBaduPageState extends State<TownBaduPage> {
   @override
   void initState() {
     super.initState();
-    _loadItems();
+    _loadData();
   }
 
-  Future<void> _loadItems() async {
+  Future<void> _loadData() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_storageKey);
+    final bgPath = prefs.getString(_bgPathKey);
+
     if (raw != null && raw.isNotEmpty) {
       final decoded = jsonDecode(raw) as List<dynamic>;
       _items
@@ -92,6 +98,11 @@ class _TownBaduPageState extends State<TownBaduPage> {
           decoded.map((e) => BaduItem.fromJson(e as Map<String, dynamic>)),
         );
     }
+
+    if (bgPath != null && bgPath.isNotEmpty && File(bgPath).existsSync()) {
+      _bgImagePath = bgPath;
+    }
+
     if (!mounted) return;
     setState(() => _loading = false);
   }
@@ -100,6 +111,26 @@ class _TownBaduPageState extends State<TownBaduPage> {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(_items.map((e) => e.toJson()).toList());
     await prefs.setString(_storageKey, encoded);
+  }
+
+  Future<void> _pickBackgroundPhoto() async {
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(source: ImageSource.gallery);
+    if (picked == null) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_bgPathKey, picked.path);
+
+    if (!mounted) return;
+    setState(() => _bgImagePath = picked.path);
+  }
+
+  Future<void> _clearBackgroundPhoto() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_bgPathKey);
+
+    if (!mounted) return;
+    setState(() => _bgImagePath = null);
   }
 
   double get remainingTotal => _items
@@ -249,10 +280,23 @@ class _TownBaduPageState extends State<TownBaduPage> {
 
   @override
   Widget build(BuildContext context) {
+    final hasBg = _bgImagePath != null;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Town Badu List'),
         actions: [
+          IconButton(
+            tooltip: 'Change Background',
+            icon: const Icon(Icons.wallpaper),
+            onPressed: _pickBackgroundPhoto,
+          ),
+          if (hasBg)
+            IconButton(
+              tooltip: 'Remove Background',
+              icon: const Icon(Icons.hide_image_outlined),
+              onPressed: _clearBackgroundPhoto,
+            ),
           if (_items.isNotEmpty)
             IconButton(
               tooltip: 'Clear All',
@@ -263,144 +307,193 @@ class _TownBaduPageState extends State<TownBaduPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : Column(
+          : Stack(
+              fit: StackFit.expand,
               children: [
-                Card(
-                  margin: const EdgeInsets.all(12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Ithuru Badu Total (Remaining)'),
-                        Text(
-                          'Rs. ${remainingTotal.toStringAsFixed(2)}',
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineMedium
-                              ?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: Colors.green.shade700,
-                              ),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                if (hasBg)
+                  Image.file(
+                    File(_bgImagePath!),
+                    fit: BoxFit.cover,
+                  ),
+                if (hasBg)
+                  Container(
+                    color: Colors.black.withOpacity(0.35),
+                  ),
+                Column(
+                  children: [
+                    Card(
+                      color: hasBg
+                          ? Colors.white.withOpacity(0.88)
+                          : null,
+                      margin: const EdgeInsets.all(12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            const Text('Ithuru Badu Total (Remaining)'),
                             Text(
-                              'Gatta: Rs. ${boughtTotal.toStringAsFixed(2)}',
-                              style: Theme.of(context).textTheme.bodySmall,
+                              'Rs. ${remainingTotal.toStringAsFixed(2)}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .headlineMedium
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.green.shade700,
+                                  ),
                             ),
-                            Text(
-                              'All: Rs. ${allTotal.toStringAsFixed(2)}',
-                              style: Theme.of(context).textTheme.bodySmall,
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Gatta: Rs. ${boughtTotal.toStringAsFixed(2)}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                Text(
+                                  'All: Rs. ${allTotal.toStringAsFixed(2)}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Column(
-                    children: [
-                      TextField(
-                        controller: _nameCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Badu Nama (Seeni, Parippu...)',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _qtyCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
+                    Card(
+                      color: hasBg
+                          ? Colors.white.withOpacity(0.88)
+                          : null,
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          children: [
+                            TextField(
+                              controller: _nameCtrl,
                               decoration: const InputDecoration(
-                                labelText: 'Pramana',
+                                labelText: 'Badu Nama (Seeni, Parippu...)',
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: _priceCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              decoration: const InputDecoration(
-                                labelText: 'Gana (Rs.)',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton(
-                            onPressed: _addItem,
-                            child: const Text('Add'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: _items.isEmpty
-                      ? const Center(child: Text('Badu ekathu karanna...'))
-                      : ListView.builder(
-                          itemCount: _items.length,
-                          itemBuilder: (ctx, i) {
-                            final item = _items[i];
-                            return Card(
-                              margin: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 4),
-                              child: ListTile(
-                                leading: Checkbox(
-                                  value: item.bought,
-                                  onChanged: (v) => _toggleBought(item, v),
-                                ),
-                                title: Text(
-                                  item.name,
-                                  style: TextStyle(
-                                    decoration: item.bought
-                                        ? TextDecoration.lineThrough
-                                        : null,
-                                    fontWeight: FontWeight.w600,
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _qtyCtrl,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Pramana',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
                                   ),
                                 ),
-                                subtitle: Text(
-                                  '${item.qty} × Rs. ${item.price.toStringAsFixed(2)} = Rs. ${item.lineTotal.toStringAsFixed(2)}',
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _priceCtrl,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Gana (Rs.)',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                  ),
                                 ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'Edit',
-                                      icon: const Icon(Icons.edit_outlined),
-                                      onPressed: () => _editItem(item),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Delete',
-                                      icon: const Icon(Icons.delete_outline,
-                                          color: Colors.red),
-                                      onPressed: () => _removeItem(item.id),
-                                    ),
-                                  ],
+                                const SizedBox(width: 8),
+                                FilledButton(
+                                  onPressed: _addItem,
+                                  child: const Text('Add'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: _items.isEmpty
+                          ? Center(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: hasBg
+                                      ? Colors.black.withOpacity(0.55)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  'Badu ekathu karanna...',
+                                  style: TextStyle(
+                                    color: hasBg ? Colors.white : null,
+                                  ),
                                 ),
                               ),
-                            );
-                          },
-                        ),
+                            )
+                          : ListView.builder(
+                              itemCount: _items.length,
+                              itemBuilder: (ctx, i) {
+                                final item = _items[i];
+                                return Card(
+                                  color: hasBg
+                                      ? Colors.white.withOpacity(0.88)
+                                      : null,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 4,
+                                  ),
+                                  child: ListTile(
+                                    leading: Checkbox(
+                                      value: item.bought,
+                                      onChanged: (v) => _toggleBought(item, v),
+                                    ),
+                                    title: Text(
+                                      item.name,
+                                      style: TextStyle(
+                                        decoration: item.bought
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      '${item.qty} × Rs. ${item.price.toStringAsFixed(2)} = Rs. ${item.lineTotal.toStringAsFixed(2)}',
+                                    ),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Edit',
+                                          icon: const Icon(Icons.edit_outlined),
+                                          onPressed: () => _editItem(item),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Delete',
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            color: Colors.red,
+                                          ),
+                                          onPressed: () => _removeItem(item.id),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
                 ),
               ],
             ),
